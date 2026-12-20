@@ -1,0 +1,10 @@
+{
+  "id": "ineedplugin",
+  "name": "INeedPlugin",
+  "version": "${version}",
+  "main": "net.Mirik9724.iNeedPlugin.velocity.VelocityMain",
+  "description": "Отслеживание обязательных плагинов и безопасный публичный отчёт",
+  "authors": [
+    "Mirik9724"
+  ]
+}
