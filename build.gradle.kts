@@ -11,6 +11,7 @@ repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/")
+    maven("https://jitpack.io")
 }
 
 // velocity-api 3.5 требует JVM 21, поэтому атрибут classpath поднимаем до 21,
@@ -29,7 +30,10 @@ dependencies {
     // API 1.8.8 - самый старый, поэтому работает и на 1.8.8, и на 1.21.x.
     compileOnly("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
     implementation("com.google.code.gson:gson:2.11.0")
+    // MirikAPI - как в whitelist-ultra: только для компиляции, в jar не попадает.
+    compileOnly("com.github.Mirik9724:MirikAPI:v0.1.5.10")
     testImplementation(kotlin("test"))
+    testImplementation("org.yaml:snakeyaml:2.2")
 }
 
 kotlin {
@@ -51,6 +55,7 @@ tasks {
     }
 
     processResources {
+        filteringCharset = "UTF-8"
         val props = mapOf("version" to project.version.toString())
         filesMatching(listOf("velocity-plugin.json", "plugin.yml")) {
             expand(props)

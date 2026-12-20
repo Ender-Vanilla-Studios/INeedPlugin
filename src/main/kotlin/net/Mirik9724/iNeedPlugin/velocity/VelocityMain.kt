@@ -5,13 +5,16 @@ import com.google.gson.reflect.TypeToken
 import com.google.inject.Inject
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
+import com.velocitypowered.api.plugin.Dependency
 import com.velocitypowered.api.plugin.Plugin
 import com.velocitypowered.api.proxy.ProxyServer
 import net.Mirik9724.iNeedPlugin.common.DiscordNotifier
+import net.Mirik9724.iNeedPlugin.common.Mirik
 import net.Mirik9724.iNeedPlugin.common.Notifier
 import net.Mirik9724.iNeedPlugin.common.PluginConfig
 import net.Mirik9724.iNeedPlugin.common.PluginRecord
 import net.Mirik9724.iNeedPlugin.common.PluginTracker
+import net.Mirik9724.iNeedPlugin.common.ReactionMode
 import net.Mirik9724.iNeedPlugin.common.Report
 import net.Mirik9724.iNeedPlugin.common.TrackerSnapshot
 import org.slf4j.Logger
@@ -31,16 +34,18 @@ import java.util.concurrent.TimeUnit
 @Plugin(
     id = "ineedplugin",
     name = "INeedPlugin",
-    version = "0.3.0",
+    version = "0.5.0",
     description = "Следит за обязательными плагинами: при падении пишет в Discord и останавливает сервер",
     url = "https://github.com/Mirik9724",
-    authors = ["Mirik9724"]
+    authors = ["Mirik9724"],
+    dependencies = [Dependency(id = "mirikapi", optional = true)]
 )
 class VelocityMain @Inject constructor(
     private val logger: Logger,
     private val proxy: ProxyServer
 ) {
 
+    private lateinit var log: Logger
     private lateinit var config: PluginConfig
     private lateinit var tracker: PluginTracker
     private lateinit var notifier: Notifier
@@ -49,13 +54,21 @@ class VelocityMain @Inject constructor(
 
     @Subscribe
     fun onProxyInitialization(event: ProxyInitializeEvent) {
+        log = Mirik.logger("INeedPlugin", logger)
         config = loadConfig()
         tracker = PluginTracker(config.requiredPlugins)
-        notifier = DiscordNotifier(config.webhookUrl, log = { logger.warn(it) })
+        notifier = DiscordNotifier(config.webhookUrl, log = { log.warn(it) })
 
-        // Первая проверка - отдельной задачей, чтобы не блокировать старт прокси.
+        log.info(
+            "INeedPlugin: загружен, обязательных плагинов: " + config.requiredPlugins.size +
+                ", режим: " + config.mode +
+                ", вебхук: " + (if (config.webhookConfigured) "настроен" else "не настроен") +
+                ", MirikAPI: " + (Mirik.version() ?: "не найден")
+        )
+
+        // Первая проверка - сразу после загрузки всех плагинов (Velocity грузит их до этого события).
         proxy.scheduler.buildTask(this, Runnable { check() })
-            .delay(1, TimeUnit.SECONDS)
+            .delay(0, TimeUnit.SECONDS)
             .schedule()
 
         val period = config.checkIntervalSeconds.coerceAtLeast(5).toLong()
@@ -80,7 +93,12 @@ class VelocityMain @Inject constructor(
         val current = collect()
         val previous = snapshot
         snapshot = current
-        if (!current.healthy && (previous == null || previous.healthy)) {
+        if (current.healthy) {
+            // Плагин вернулся - снова разрешаем реагировать на следующую поломку.
+            failureHandled = false
+            return
+        }
+        if (previous == null || previous.healthy) {
             handleFailure(current)
         }
     }
@@ -90,15 +108,25 @@ class VelocityMain @Inject constructor(
             return
         }
         failureHandled = true
-        val message = Report.failureMessage(
+        val title = Report.render(
+            template = config.titleTemplate,
+            mode = config.mode,
             platform = "Velocity",
             serverVersion = proxy.version.name + " " + proxy.version.version,
             javaVersion = System.getProperty("java.version"),
             snapshot = state
         )
-        logger.error("INeedPlugin: обязательный плагин недоступен, останавливаю прокси")
-        notifier.send("INeedPlugin: требуемый плагин недоступен", message)
-        if (config.shutdownOnMissing) {
+        val body = Report.render(
+            template = config.bodyTemplate,
+            mode = config.mode,
+            platform = "Velocity",
+            serverVersion = proxy.version.name + " " + proxy.version.version,
+            javaVersion = System.getProperty("java.version"),
+            snapshot = state
+        )
+        log.error("INeedPlugin: обязательный плагин недоступен, режим: " + config.mode)
+        notifier.send(title, body)
+        if (config.mode == ReactionMode.STRICT) {
             proxy.shutdown()
         }
     }
@@ -111,10 +139,14 @@ class VelocityMain @Inject constructor(
             Files.createDirectories(path.parent)
             val defaults = """
                 {
-                  "required-plugins": [],
+                  "required-plugins": ["milogin", "whitelist-ultra", "luckperms", "limboapi", "mirikapi"],
+                  "mode": "strict",
                   "check-interval-seconds": 30,
-                  "shutdown-on-missing": true,
                   "shutdown-delay-seconds": 5,
+                  "messages": {
+                    "title": "INeedPlugin: требуемый плагин недоступен",
+                    "body": "Платформа: %platform%\nВерсия: %version%\nJava: %java%\nПлагинов: %plugins% (включено %enabled%)\nОбязательных: %required%\nПроблемные плагины:\n%problems%\n%action%"
+                  },
                   "discord": {
                     "webhook-url": ""
                   }

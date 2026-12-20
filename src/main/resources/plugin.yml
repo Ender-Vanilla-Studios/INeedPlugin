@@ -1,6 +1,7 @@
 name: INeedPlugin
-version: ${version}
+version: "${version}"
 main: net.Mirik9724.iNeedPlugin.bukkit.BukkitMain
 api-version: '1.13'
-description: Следит за обязательными плагинами: при падении пишет в Discord и останавливает сервер
+description: 'Следит за обязательными плагинами: при падении пишет в Discord и останавливает сервер'
 author: Mirik9724
+softdepend: [MirikAPI]

@@ -1,16 +1,41 @@
 # Обязательные плагины. Если плагина нет или он выключен/упал - плагин пишет в Discord и гасит сервер.
-required-plugins: []
-  # - AuthMeReloaded
-  # - Vault
+required-plugins:
+  - LuckPerms
+  - WorldGuard
+  - CoreProtect
+  - AntiCreeper
+  - NoEndermanGriefing
+  - NoGhastGriefing
+  - Vault
+  - ProtocolLib
+  - packetevents
+  - ViaVersion
 
 # Как часто проверять состояние плагинов, в секундах (минимум 5).
 check-interval-seconds: 30
 
-# Гасить сервер, если обязательный плагин недоступен.
-shutdown-on-missing: true
+# Режим реакции:
+#   strict - уведомление в Discord и остановка сервера
+#   soft   - только уведомление в Discord, сервер работает
+mode: strict
 
 # Максимальная пауза перед остановкой сервера, в секундах.
 shutdown-delay-seconds: 5
+
+# Переводы текста уведомления. Плейсхолдеры:
+# %platform% %version% %java% %plugins% %enabled% %required%
+# %problems% %missing% %disabled% %action% %time%
+messages:
+  title: 'INeedPlugin: требуемый плагин недоступен'
+  body: |
+    Платформа: %platform%
+    Версия: %version%
+    Java: %java%
+    Плагинов: %plugins% (включено %enabled%)
+    Обязательных: %required%
+    Проблемные плагины:
+    %problems%
+    %action%
 
 discord:
   # Секрет: URL вебхука никогда не попадает в лог и в сообщения.

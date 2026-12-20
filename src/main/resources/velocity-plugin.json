@@ -3,8 +3,14 @@
   "name": "INeedPlugin",
   "version": "${version}",
   "main": "net.Mirik9724.iNeedPlugin.velocity.VelocityMain",
-  "description": "Отслеживание обязательных плагинов и безопасный публичный отчёт",
+  "description": "Следит за обязательными плагинами: при падении пишет в Discord и останавливает сервер",
   "authors": [
     "Mirik9724"
+  ],
+  "dependencies": [
+    {
+      "id": "mirikapi",
+      "optional": true
+    }
   ]
 }

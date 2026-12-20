@@ -6,26 +6,34 @@ package net.Mirik9724.iNeedPlugin.common
  */
 object Report {
 
-    fun failureMessage(
+    fun render(
+        template: String,
+        mode: ReactionMode,
         platform: String,
         serverVersion: String,
         javaVersion: String,
         snapshot: TrackerSnapshot
     ): String {
-        val lines = ArrayList<String>()
-        lines.add("Платформа: " + platform)
-        lines.add("Версия: " + serverVersion)
-        lines.add("Java: " + javaVersion)
-        lines.add("Плагинов: " + snapshot.totalPlugins + " (включено " + snapshot.enabledPlugins + ")")
-        lines.add("Обязательных: " + snapshot.requiredTotal)
-        lines.add("Проблемные плагины:")
         val problems = snapshot.problems()
-        if (problems.isEmpty()) {
-            lines.add("- неизвестно")
-        } else {
-            problems.forEach { lines.add("- " + it) }
-        }
-        lines.add("Сервер останавливается, чтобы не остаться без защиты.")
-        return lines.joinToString("\n")
+        val values = mapOf(
+            "%platform%" to platform,
+            "%version%" to serverVersion,
+            "%java%" to javaVersion,
+            "%plugins%" to snapshot.totalPlugins.toString(),
+            "%enabled%" to snapshot.enabledPlugins.toString(),
+            "%required%" to snapshot.requiredTotal.toString(),
+            "%problems%" to if (problems.isEmpty()) "- неизвестно" else problems.joinToString("\n") { "- " + it },
+            "%missing%" to if (snapshot.missingRequired.isEmpty()) "нет" else snapshot.missingRequired.joinToString(", "),
+            "%disabled%" to if (snapshot.disabledRequired.isEmpty()) "нет" else snapshot.disabledRequired.joinToString(", "),
+            "%action%" to if (mode == ReactionMode.STRICT) {
+                "Сервер будет остановлен."
+            } else {
+                "Сервер продолжает работу (мягкий режим)."
+            },
+            "%time%" to java.time.Instant.now().toString()
+        )
+        var out = template
+        values.forEach { (key, value) -> out = out.replace(key, value) }
+        return out
     }
 }

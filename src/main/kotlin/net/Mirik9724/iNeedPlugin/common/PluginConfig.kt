@@ -7,21 +7,26 @@ package net.Mirik9724.iNeedPlugin.common
 data class PluginConfig(
     val requiredPlugins: List<String> = emptyList(),
     val checkIntervalSeconds: Int = 30,
-    val shutdownOnMissing: Boolean = true,
+    val mode: ReactionMode = ReactionMode.STRICT,
     val shutdownDelaySeconds: Int = 5,
-    val webhookUrl: String = ""
+    val webhookUrl: String = "",
+    val titleTemplate: String = MessageTemplates.DEFAULT_TITLE,
+    val bodyTemplate: String = MessageTemplates.DEFAULT_BODY
 ) {
     val webhookConfigured: Boolean get() = webhookUrl.isNotBlank()
 
     companion object {
         fun fromMap(raw: Map<String, Any?>): PluginConfig {
             val flat = flatten("", raw)
+            val legacyShutdown = flat.bool("shutdown-on-missing", true)
             return PluginConfig(
                 requiredPlugins = flat.list("required-plugins"),
                 checkIntervalSeconds = flat.int("check-interval-seconds", 30),
-                shutdownOnMissing = flat.bool("shutdown-on-missing", true),
+                mode = ReactionMode.parse(flat.string("mode"), legacyShutdown),
                 shutdownDelaySeconds = flat.int("shutdown-delay-seconds", 5),
-                webhookUrl = flat.string("discord.webhook-url")
+                webhookUrl = flat.string("discord.webhook-url"),
+                titleTemplate = flat.string("messages.title").ifBlank { MessageTemplates.DEFAULT_TITLE },
+                bodyTemplate = flat.string("messages.body").ifBlank { MessageTemplates.DEFAULT_BODY }
             )
         }
     }

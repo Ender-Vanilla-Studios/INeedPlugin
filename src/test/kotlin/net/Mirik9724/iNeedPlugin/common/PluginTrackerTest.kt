@@ -34,7 +34,9 @@ class PluginTrackerTest {
         val tracker = PluginTracker(listOf("AuthMeReloaded"))
         val snapshot = tracker.snapshot(listOf(PluginRecord("EssentialsX", "2.20.0", true)), 0L)
 
-        val message = Report.failureMessage(
+        val message = Report.render(
+            template = MessageTemplates.DEFAULT_BODY,
+            mode = ReactionMode.STRICT,
             platform = "Bukkit",
             serverVersion = "1.21.4-R0.1-SNAPSHOT",
             javaVersion = "21.0.9",
@@ -53,14 +55,14 @@ class PluginTrackerTest {
             mapOf(
                 "required-plugins" to listOf("AuthMeReloaded"),
                 "check-interval-seconds" to 42.0,
-                "shutdown-on-missing" to false,
+                "mode" to "soft",
                 "discord" to mapOf("webhook-url" to " https://example.invalid/hook ")
             )
         )
 
         assertEquals(listOf("AuthMeReloaded"), config.requiredPlugins)
         assertEquals(42, config.checkIntervalSeconds)
-        assertFalse(config.shutdownOnMissing)
+        assertEquals(ReactionMode.SOFT, config.mode)
         assertEquals("https://example.invalid/hook", config.webhookUrl)
         assertTrue(config.webhookConfigured)
     }
