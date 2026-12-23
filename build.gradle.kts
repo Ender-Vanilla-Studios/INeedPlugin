@@ -1,5 +1,6 @@
 import org.gradle.api.attributes.java.TargetJvmVersion
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm") version "2.5.0"
@@ -14,9 +15,10 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// velocity-api 3.5 требует JVM 21, поэтому атрибут classpath поднимаем до 21,
-// а байткод самого плагина остаётся Java 8 (jvmTarget 1.8).
 configurations.configureEach {
+    resolutionStrategy {
+        force("org.yaml:snakeyaml:1.33")
+    }
     if (isCanBeResolved) {
         attributes {
             attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
@@ -25,29 +27,52 @@ configurations.configureEach {
 }
 
 dependencies {
-    // Только для компиляции, в итоговый jar не попадает.
     compileOnly("com.velocitypowered:velocity-api:3.5.0-SNAPSHOT")
-    // API 1.8.8 - самый старый, поэтому работает и на 1.8.8, и на 1.21.x.
     compileOnly("org.spigotmc:spigot-api:1.8.8-R0.1-SNAPSHOT")
-    implementation("com.google.code.gson:gson:2.11.0")
-    // MirikAPI - как в whitelist-ultra: только для компиляции, в jar не попадает.
     compileOnly("com.github.Mirik9724:MirikAPI:v0.1.5.10")
+    testImplementation("com.github.Mirik9724:MirikAPI:v0.1.5.10")
     testImplementation(kotlin("test"))
-    testImplementation("org.yaml:snakeyaml:2.2")
+    testImplementation("org.yaml:snakeyaml:1.33")
 }
 
 kotlin {
-    jvmToolchain(21)
+    jvmToolchain(25)
     compilerOptions {
-        // Байткод Java 8 + запрет на Java 9+ API.
         jvmTarget.set(JvmTarget.JVM_1_8)
         freeCompilerArgs.add("-Xjdk-release=1.8")
     }
 }
 
 tasks {
-    build {
+    val verifyJarContents by registering {
         dependsOn(shadowJar)
+        doLast {
+            val archive = shadowJar.get().archiveFile.get().asFile
+            val forbidden = listOf("com/google/gson", "net/Mirik9724/iNeedPlugin/lib", "org/yaml/snakeyaml")
+            val offenders = ArrayList<String>()
+            ZipFile(archive).use { zip ->
+                val entries = zip.entries().toList()
+                entries.map { it.name }
+                    .filter { name -> forbidden.any { name.startsWith(it) } }
+                    .forEach { name -> offenders.add("в jar есть $name") }
+                entries.filter { it.name.endsWith(".class") }.forEach { entry ->
+                    val text = String(zip.getInputStream(entry).use { it.readBytes() }, Charsets.ISO_8859_1)
+                    forbidden.forEach { needle ->
+                        if (text.contains(needle)) {
+                            offenders.add(entry.name + " ссылается на " + needle)
+                        }
+                    }
+                }
+            }
+            if (offenders.isNotEmpty()) {
+                throw GradleException("Недопустимые зависимости в jar:\n" + offenders.joinToString("\n"))
+            }
+            logger.lifecycle("verifyJarContents: внешних библиотек в jar нет")
+        }
+    }
+
+    build {
+        dependsOn(verifyJarContents)
     }
 
     runVelocity {
@@ -67,12 +92,6 @@ tasks {
     }
 }
 
-// Java-часть тоже собирается под Java 8, но classpath-таргет остаётся 21,
-// иначе Gradle не подберёт velocity-api (он требует JVM 21).
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(8)
-}
-
-tasks.shadowJar {
-    relocate("com.google.gson", "net.Mirik9724.iNeedPlugin.lib.gson")
 }

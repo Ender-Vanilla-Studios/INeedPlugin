@@ -1,42 +1,56 @@
-# Обязательные плагины. Если плагина нет или он выключен/упал - плагин пишет в Discord и гасит сервер.
-required-plugins:
-  - LuckPerms
-  - WorldGuard
-  - CoreProtect
-  - AntiCreeper
-  - NoEndermanGriefing
-  - NoGhastGriefing
-  - Vault
-  - ProtocolLib
-  - packetevents
-  - ViaVersion
+# INeedPlugin configuration.
+#
+# required-plugins: plugins that MUST be running on the server.
+# If one of them is missing or crashes, the plugin sends a Discord message
+# and, depending on "mode", also stops the server.
+# Use the exact plugin names as they appear in /plugins.
+required-plugins: []
+  # - LuckPerms
+  # - WorldGuard
+  # - CoreProtect
 
-# Как часто проверять состояние плагинов, в секундах (минимум 5).
-check-interval-seconds: 30
-
-# Режим реакции:
-#   strict - уведомление в Discord и остановка сервера
-#   soft   - только уведомление в Discord, сервер работает
+# Reaction mode:
+#   strict - Discord message + server shutdown
+#   soft   - Discord message only, the server keeps running
 mode: strict
 
-# Максимальная пауза перед остановкой сервера, в секундах.
+# How often the plugin list is checked, in seconds (minimum 5).
+# The first check always runs right after all plugins are enabled.
+check-interval-seconds: 30
+
+# Maximum delay before the server is stopped, in seconds (strict mode only).
 shutdown-delay-seconds: 5
 
-# Переводы текста уведомления. Плейсхолдеры:
+# Stop the server even when no Discord webhook is configured.
+# Default is false: without a webhook nobody would know why the server went down.
+shutdown-without-webhook: false
+
+# Send a test message to Discord on startup - use it to check that delivery works.
+test-message-on-start: false
+
+# Network timeout for Discord webhook, in seconds.
+webhook-timeout-seconds: 5
+
+# Number of attempts to send webhook.
+webhook-attempts: 3
+
+# Message templates. Supported placeholders:
 # %platform% %version% %java% %plugins% %enabled% %required%
 # %problems% %missing% %disabled% %action% %time%
 messages:
-  title: 'INeedPlugin: требуемый плагин недоступен'
+  title: 'INeedPlugin: required plugin is not available'
   body: |
-    Платформа: %platform%
-    Версия: %version%
+    Platform: %platform%
+    Version: %version%
     Java: %java%
-    Плагинов: %plugins% (включено %enabled%)
-    Обязательных: %required%
-    Проблемные плагины:
+    Plugins: %plugins% (enabled %enabled%)
+    Required: %required%
+    Broken plugins:
     %problems%
     %action%
 
 discord:
-  # Секрет: URL вебхука никогда не попадает в лог и в сообщения.
+  # Secret: the webhook URL never appears in logs or in messages.
+  # You can set it here, or in webhook-url / discord-webhook-url / webhook,
+  # or in the INNEEDPLUGIN_WEBHOOK_URL environment variable.
   webhook-url: ''

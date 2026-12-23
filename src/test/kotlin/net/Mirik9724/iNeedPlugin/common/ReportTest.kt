@@ -55,18 +55,37 @@ class ReportTest {
     }
 
     @Test
-    fun `problems list contains both missing and disabled plugins`() {
+    fun `missing plugin and crashed plugin are problems`() {
+        val baseline = snapshot.copy(requiredEnabled = setOf("vault"))
         val text = Report.render(
             template = "%problems%",
             mode = ReactionMode.SOFT,
             platform = "Bukkit",
             serverVersion = "1.21.4",
             javaVersion = "21",
-            snapshot = snapshot
+            snapshot = snapshot,
+            baseline = baseline
         )
 
         assertTrue(text.contains("- AuthMeReloaded (не установлен)"))
-        assertTrue(text.contains("- Vault (выключен)"))
+        assertTrue(text.contains("- Vault (упал или был выключен)"))
+    }
+
+    @Test
+    fun `plugin disabled since start is skipped and not a problem`() {
+        val baseline = snapshot.copy(requiredEnabled = setOf("authmereloaded"))
+        val text = Report.render(
+            template = "%problems%",
+            mode = ReactionMode.STRICT,
+            platform = "Bukkit",
+            serverVersion = "1.21.4",
+            javaVersion = "21",
+            snapshot = snapshot,
+            baseline = baseline
+        )
+
+        assertFalse(text.contains("Vault"))
+        assertEquals(listOf("Vault (выключен с самого старта)"), snapshot.skipped(baseline))
     }
 
     @Test

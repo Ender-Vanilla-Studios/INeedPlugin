@@ -1,6 +1,9 @@
 package net.Mirik9724.iNeedPlugin.bukkit
 
+import net.Mirik9724.iNeedPlugin.common.ConfigLoader
 import net.Mirik9724.iNeedPlugin.common.DiscordNotifier
+import net.Mirik9724.iNeedPlugin.common.JulLogger
+import net.Mirik9724.iNeedPlugin.common.MessageTemplates
 import net.Mirik9724.iNeedPlugin.common.Mirik
 import net.Mirik9724.iNeedPlugin.common.Notifier
 import net.Mirik9724.iNeedPlugin.common.PluginConfig
@@ -14,9 +17,9 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.server.PluginDisableEvent
 import org.bukkit.plugin.java.JavaPlugin
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
+import net.Mirik9724.iNeedPlugin.common.PluginLogger
 import java.lang.reflect.Method
+import java.util.ArrayDeque
 
 /**
  * Bukkit/Spigot/Paper точка входа.
@@ -28,21 +31,30 @@ import java.lang.reflect.Method
  */
 class BukkitMain : JavaPlugin(), Listener {
 
-    private lateinit var log: Logger
+    private lateinit var log: PluginLogger
     private lateinit var config: PluginConfig
     private lateinit var tracker: PluginTracker
-    private lateinit var notifier: Notifier
+    private lateinit var notifier: DiscordNotifier
     private var snapshot: TrackerSnapshot? = null
+    /** Снимок первого тика: какие обязательные плагины были включены при старте. */
+    private var baseline: TrackerSnapshot? = null
+    private var lastProblems: List<String> = emptyList()
+    private var lastSkipped: List<String> = emptyList()
+    private val disableEvents = ArrayDeque<Long>()
     private var failureHandled = false
     private var shuttingDown = false
     private var stoppingMethod: Method? = null
 
     override fun onEnable() {
-        log = Mirik.logger("INeedPlugin", LoggerFactory.getLogger("INeedPlugin"))
-        saveDefaultConfig()
-        config = PluginConfig.fromMap(getConfig().getValues(false))
+        log = JulLogger(getLogger())
+        config = ConfigLoader.load(dataFolder)
         tracker = PluginTracker(config.requiredPlugins)
-        notifier = DiscordNotifier(config.webhookUrl, log = { log.warn(it) })
+        notifier = DiscordNotifier(
+            webhookUrl = config.webhookUrl,
+            timeoutSeconds = config.webhookTimeoutSeconds,
+            attempts = config.webhookAttempts,
+            logger = log
+        )
 
         server.pluginManager.registerEvents(this, this)
 
@@ -53,29 +65,63 @@ class BukkitMain : JavaPlugin(), Listener {
                 ", MirikAPI: " + (Mirik.version() ?: "не найден")
         )
 
+        if (config.webhookConfigured) {
+            notifier.warnIfUrlLooksWrong()
+            if (config.testMessageOnStart) {
+                notifier.sendTestMessage()
+            }
+        } else {
+            log.error("INeedPlugin: Discord webhook не настроен (discord.webhook-url в config.yml) - уведомления в Discord не придут")
+        }
+
         val period = config.checkIntervalSeconds.coerceAtLeast(5).toLong() * 20L
         // Первая проверка - на следующем тике: к этому моменту включены ВСЕ плагины.
         server.scheduler.runTaskTimer(this, Runnable { checkNow() }, 1L, period)
     }
 
     private fun collect(): TrackerSnapshot {
-        val records = server.pluginManager.plugins.map {
-            PluginRecord(it.name, it.description.version, it.isEnabled)
+        val byName = HashMap<String, PluginRecord>()
+        server.pluginManager.plugins.forEach {
+            byName[it.name.lowercase()] = PluginRecord(it.name, it.description.version, it.isEnabled)
         }
-        return tracker.snapshot(records, System.currentTimeMillis())
+        // Часть плагинов (на Paper - легаси и paperweight) может не попасть в общий список,
+        // поэтому каждый обязательный ищем ещё и по имени.
+        config.requiredPlugins.forEach { required ->
+            val key = required.lowercase()
+            if (!byName.containsKey(key)) {
+                val plugin = server.pluginManager.getPlugin(required)
+                if (plugin != null) {
+                    byName[key] = PluginRecord(plugin.name, plugin.description.version, plugin.isEnabled)
+                }
+            }
+        }
+        return tracker.snapshot(byName.values.toList(), System.currentTimeMillis())
     }
 
     private fun checkNow() {
         val current = collect()
-        val previous = snapshot
+        val base = baseline ?: current
+        // Плагин, который включился позже, тоже считаем "был включён" - его падение ловим.
+        baseline = base.copy(requiredEnabled = base.requiredEnabled + current.requiredEnabled)
         snapshot = current
-        if (current.healthy) {
-            // Плагин вернулся - снова разрешаем реагировать на следующую поломку.
+
+        val problems = current.problems(base)
+        if (problems.isEmpty()) {
+            // Обязательные плагины, выключенные с самого старта, - это решение админа, не поломка.
+            val skipped = current.skipped(base)
+            if (skipped != lastSkipped) {
+                lastSkipped = skipped
+                if (skipped.isNotEmpty()) {
+                    log.warn("INeedPlugin: обязательные плагины выключены с самого старта, пропускаю: " + skipped.joinToString(", "))
+                }
+            }
+            lastProblems = emptyList()
             failureHandled = false
             return
         }
-        if (previous == null || previous.healthy) {
-            handleFailure(current)
+        if (problems != lastProblems) {
+            lastProblems = problems
+            handleFailure(current, base)
         }
     }
 
@@ -85,16 +131,32 @@ class BukkitMain : JavaPlugin(), Listener {
         if (shuttingDown || isServerStopping()) {
             return
         }
+        // Массовое отключение = reload или остановка сервера, а не падение плагина.
+        val now = System.currentTimeMillis()
+        disableEvents.addLast(now)
+        while (disableEvents.isNotEmpty() && now - disableEvents.first() > 1500L) {
+            disableEvents.removeFirst()
+        }
+        if (disableEvents.size > 1) {
+            return
+        }
         val name = event.plugin.name ?: return
-        if (config.requiredPlugins.none { it.equals(name, ignoreCase = true) }) {
+        val base = baseline ?: return
+        // Плагин, который не был включён при старте, падением не считаем.
+        if (!base.requiredEnabled.contains(name.lowercase())) {
             return
         }
         val current = collect()
+        val problems = current.problems(base)
+        if (problems.isEmpty()) {
+            return
+        }
         snapshot = current
-        handleFailure(current)
+        lastProblems = problems
+        handleFailure(current, base)
     }
 
-    private fun handleFailure(state: TrackerSnapshot) {
+    private fun handleFailure(state: TrackerSnapshot, base: TrackerSnapshot) {
         if (failureHandled) {
             return
         }
@@ -105,7 +167,8 @@ class BukkitMain : JavaPlugin(), Listener {
             platform = "Bukkit",
             serverVersion = server.bukkitVersion,
             javaVersion = System.getProperty("java.version"),
-            snapshot = state
+            snapshot = state,
+            baseline = base
         )
         val body = Report.render(
             template = config.bodyTemplate,
@@ -113,19 +176,30 @@ class BukkitMain : JavaPlugin(), Listener {
             platform = "Bukkit",
             serverVersion = server.bukkitVersion,
             javaVersion = System.getProperty("java.version"),
-            snapshot = state
+            snapshot = state,
+            baseline = base
         )
-        log.error("INeedPlugin: обязательный плагин недоступен, режим: " + config.mode)
+        val problemText = state.problems(base).joinToString(", ")
+        log.error("INeedPlugin: обязательный плагин недоступен (" + problemText + "), режим: " + config.mode)
+        if (!config.webhookConfigured && !config.shutdownWithoutWebhook) {
+            log.error("INeedPlugin: Discord webhook не настроен, сервер НЕ останавливаю - уведомить нечем. Исправь discord.webhook-url или включи shutdown-without-webhook")
+            return
+        }
 
-        // Вебхук отправляем в фоне, чтобы не блокировать основной поток сервера.
+        // Вебхук отправляем в фоне, а в STRICT режиме гарантируем остановку ПОСЛЕ завершения попыток отправки,
+        // с защитным тайм-аутом на случай зависания сети.
         server.scheduler.runTaskAsynchronously(this, Runnable {
-            notifier.send(title, body)
-            if (config.mode == ReactionMode.STRICT) {
-                server.scheduler.runTask(this, Runnable { stopServer() })
+            try {
+                if (config.webhookConfigured) {
+                    notifier.send(title, body)
+                }
+            } finally {
+                if (config.mode == ReactionMode.STRICT) {
+                    server.scheduler.runTask(this, Runnable { stopServer() })
+                }
             }
         })
 
-        // Страховка: если отправка зависла, сервер всё равно гасим.
         if (config.mode == ReactionMode.STRICT) {
             val delay = config.shutdownDelaySeconds.coerceAtLeast(1).toLong() * 20L
             server.scheduler.runTaskLater(this, Runnable { stopServer() }, delay)

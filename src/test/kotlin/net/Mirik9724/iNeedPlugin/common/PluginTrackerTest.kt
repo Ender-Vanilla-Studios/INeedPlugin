@@ -23,9 +23,14 @@ class PluginTrackerTest {
         assertEquals(listOf("AuthMeReloaded"), snapshot.missingRequired)
         assertEquals(listOf("Vault"), snapshot.disabledRequired)
         assertFalse(snapshot.healthy)
+        // Vault был выключен с самого старта - это не падение, а решение админа.
         assertEquals(
-            listOf("AuthMeReloaded (не установлен)", "Vault (выключен)"),
-            snapshot.problems()
+            listOf("AuthMeReloaded (не установлен)"),
+            snapshot.problems(snapshot)
+        )
+        assertEquals(
+            listOf("Vault (выключен с самого старта)"),
+            snapshot.skipped(snapshot)
         )
     }
 
@@ -56,6 +61,7 @@ class PluginTrackerTest {
                 "required-plugins" to listOf("AuthMeReloaded"),
                 "check-interval-seconds" to 42.0,
                 "mode" to "soft",
+                "shutdown-without-webhook" to true,
                 "discord" to mapOf("webhook-url" to " https://example.invalid/hook ")
             )
         )
@@ -63,6 +69,7 @@ class PluginTrackerTest {
         assertEquals(listOf("AuthMeReloaded"), config.requiredPlugins)
         assertEquals(42, config.checkIntervalSeconds)
         assertEquals(ReactionMode.SOFT, config.mode)
+        assertTrue(config.shutdownWithoutWebhook)
         assertEquals("https://example.invalid/hook", config.webhookUrl)
         assertTrue(config.webhookConfigured)
     }

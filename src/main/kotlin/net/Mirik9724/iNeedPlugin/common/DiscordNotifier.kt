@@ -1,6 +1,5 @@
 package net.Mirik9724.iNeedPlugin.common
 
-import com.google.gson.Gson
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -20,14 +19,28 @@ class DiscordNotifier(
     private val webhookUrl: String,
     private val timeoutSeconds: Int = 5,
     private val attempts: Int = 3,
-    private val log: (String) -> Unit
+    private val logger: PluginLogger
 ) : Notifier {
 
-    private val gson = Gson()
+    /** Предупреждаем, если URL не похож на вебхук Discord. */
+    fun warnIfUrlLooksWrong() {
+        if (webhookUrl.isBlank()) {
+            return
+        }
+        val local = webhookUrl.contains("127.0.0.1") || webhookUrl.contains("localhost")
+        if (!local && !webhookUrl.contains("/api/webhooks/")) {
+            logger.warn("INeedPlugin: webhook-url не похож на Discord (нет /api/webhooks/) - проверь config.yml")
+        }
+    }
+
+    /** Тестовое сообщение: проверяем, что доставка вообще работает. */
+    fun sendTestMessage() {
+        send("INeedPlugin: тестовое уведомление", "Плагин загружен и видит Discord. Всё работает.")
+    }
 
     override fun send(title: String, message: String): Boolean {
         if (webhookUrl.isBlank()) {
-            log("Discord webhook не настроен, уведомление пропущено")
+            logger.warn("Discord webhook не настроен, уведомление пропущено")
             return false
         }
         val payload = buildPayload(title, message)
@@ -35,10 +48,11 @@ class DiscordNotifier(
         for (attempt in 1..attempts) {
             try {
                 if (post(payload)) {
+                    logger.info("Discord уведомление отправлено: " + title)
                     return true
                 }
             } catch (e: Exception) {
-                lastError = e.javaClass.simpleName
+                lastError = e.javaClass.simpleName + ": " + (e.message ?: "")
             }
             if (attempt < attempts) {
                 try {
@@ -48,7 +62,7 @@ class DiscordNotifier(
                 }
             }
         }
-        log("Не удалось отправить уведомление в Discord ($lastError)")
+        logger.warn("Не удалось отправить уведомление в Discord ($lastError)")
         return false
     }
 
@@ -68,7 +82,7 @@ class DiscordNotifier(
             if (code in 200..299) {
                 return true
             }
-            log("Discord webhook вернул код $code")
+            logger.warn("Discord webhook вернул код $code")
             return false
         } finally {
             connection.disconnect()
@@ -76,12 +90,6 @@ class DiscordNotifier(
     }
 
     private fun buildPayload(title: String, message: String): String {
-        val embed = mapOf(
-            "title" to title,
-            "description" to message.take(3500),
-            "color" to 16750848,
-            "footer" to mapOf("text" to "INeedPlugin")
-        )
-        return gson.toJson(mapOf("embeds" to listOf(embed)))
+        return DiscordPayload.build(title, message)
     }
 }

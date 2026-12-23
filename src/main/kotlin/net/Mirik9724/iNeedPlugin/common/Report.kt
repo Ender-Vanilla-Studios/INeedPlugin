@@ -12,9 +12,10 @@ object Report {
         platform: String,
         serverVersion: String,
         javaVersion: String,
-        snapshot: TrackerSnapshot
+        snapshot: TrackerSnapshot,
+        baseline: TrackerSnapshot? = null
     ): String {
-        val problems = snapshot.problems()
+        val problems = snapshot.problems(baseline)
         val values = mapOf(
             "%platform%" to platform,
             "%version%" to serverVersion,
